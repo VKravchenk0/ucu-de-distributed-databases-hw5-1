@@ -1,0 +1,26 @@
+services:
+  cassandra-node1:
+    image: cassandra:5.0
+    container_name: cassandra-node1
+    ports:
+      - "9042:9042"
+    # environment:
+    #   - CASSANDRA_CLUSTER_NAME=MyCluster
+    #   - CASSANDRA_DC=DC1
+    #   - CASSANDRA_RACK=RACK1
+    #   - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+    #   - CASSANDRA_SEEDS=cassandra-node1
+    #   - CASSANDRA_NUM_TOKENS=16
+    #   - MAX_HEAP_SIZE=512M
+    #   - HEAP_NEWSIZE=100M
+    volumes:
+      - cassandra-hw4-data:/var/lib/cassandra
+    # healthcheck:
+    #   test: ["CMD-SHELL", "nodetool status | grep UN"]
+    #   interval: 30s
+    #   timeout: 10s
+    #   retries: 10
+    #   start_period: 60s
+
+volumes:
+  cassandra-hw4-data:
