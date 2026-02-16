@@ -1,4 +1,4 @@
-# Cassandra DB - Лабораторна робота
+# Distributed databases homework 5. Cassandra.
 
 ## Підготовка
 
@@ -19,7 +19,7 @@ docker exec -it cassandra-node1 cqlsh
 
 ### 4. Створюємо keyspace
 
-```cql
+```sql
 CREATE KEYSPACE shop
 WITH replication = {
     'class': 'SimpleStrategy',
@@ -28,14 +28,14 @@ WITH replication = {
 ```
 
 Перехід до створеного keyspace
-```cql
+```sql
 USE shop;
 ```
 
 ### 5. Створюємо таблицю items
 
 
-```cql
+```sql
 CREATE TABLE items (
     category text,
     price decimal,
@@ -46,13 +46,23 @@ CREATE TABLE items (
     PRIMARY KEY (category, price, item_id)
 ) WITH CLUSTERING ORDER BY (price ASC);
 
-CREATE INDEX ON items (ENTRIES(properties));
+CREATE INDEX items_properties_keys_idx
+ON items (KEYS(properties));
+
+CREATE INDEX items_properties_entries_idx 
+ON items (ENTRIES(properties));
+
+CREATE CUSTOM INDEX items_name_sai ON items (name)
+USING 'org.apache.cassandra.index.sai.StorageAttachedIndex';
+
+CREATE CUSTOM INDEX items_producer_sai ON items (producer)
+USING 'org.apache.cassandra.index.sai.StorageAttachedIndex';
 ```
 
 
 ### 6. Додаємо тестові дані до items
 
-```cql
+```sql
 INSERT INTO items (category, price, item_id, name, producer, properties)
 VALUES ('electronics', 299.99, uuid(), 'Galaxy S25', 'Samsung', {'color': 'black', 'storage': '128GB', 'ram': '8GB'});
 
@@ -77,7 +87,7 @@ VALUES ('books', 15.99, uuid(), 'Python Basics', 'CodePress', {'pages': '280', '
 
 ### 7. Створюємо таблицю orders
 
-```cql
+```sql
 CREATE TABLE orders (
     customer_name text,
     order_date timestamp,
@@ -87,11 +97,14 @@ CREATE TABLE orders (
     status text,
     PRIMARY KEY (customer_name, order_date, order_id)
 ) WITH CLUSTERING ORDER BY (order_date DESC);
+
+CREATE CUSTOM INDEX orders_items_sai ON orders (item_ids)
+USING 'org.apache.cassandra.index.sai.StorageAttachedIndex';
 ```
 
 ### 8. Додавання тестових даних до orders
 
-```cql
+```sql
 INSERT INTO orders (customer_name, order_date, order_id, item_ids, total_amount, status)
 VALUES ('Олександр Перевернищенко', '2024-01-15 10:30:00', uuid(), [uuid(), uuid()], 319.98, 'completed');
 
@@ -123,7 +136,7 @@ VALUES ('Петро Сидоренко', '2024-02-10 13:30:00', uuid(), [uuid()]
 
 <summary>Запит</summary>
 
-```cql
+```sql
 DESCRIBE TABLE items;
 ```
 
@@ -133,7 +146,7 @@ DESCRIBE TABLE items;
 
 <summary>Результат</summary>
 
-```js
+```sql
 CREATE TABLE shop.items (
     category text,
     price decimal,
@@ -163,7 +176,13 @@ CREATE TABLE shop.items (
     AND read_repair = 'BLOCKING'
     AND speculative_retry = '99p';
 
-CREATE INDEX items_properties_idx ON shop.items (entries(properties));
+CREATE CUSTOM INDEX items_name_sai ON shop.items (name) USING 'org.apache.cassandra.index.sai.StorageAttachedIndex';
+
+CREATE CUSTOM INDEX items_producer_sai ON shop.items (producer) USING 'org.apache.cassandra.index.sai.StorageAttachedIndex';
+
+CREATE INDEX items_properties_entries_idx ON shop.items (entries(properties));
+
+CREATE INDEX items_properties_keys_idx ON shop.items (keys(properties));
 ```
 
 </details>
@@ -174,8 +193,11 @@ CREATE INDEX items_properties_idx ON shop.items (entries(properties));
 
 <summary>Запит</summary>
 
-```cql
-SELECT * FROM items WHERE category = 'electronics' ORDER BY price DESC;
+```sql
+SELECT * 
+FROM items 
+WHERE category = 'electronics' 
+ORDER BY price DESC;
 ```
 
 </details>
@@ -184,13 +206,13 @@ SELECT * FROM items WHERE category = 'electronics' ORDER BY price DESC;
 
 <summary>Результат</summary>
 
-```js
-category    | price  | item_id                              | name        | producer | properties
+```sql
+ category    | price  | item_id                              | name        | producer | properties
 -------------+--------+--------------------------------------+-------------+----------+--------------------------------------------------------------------------
- electronics | 899.99 | 4bfa9216-339d-4596-a3de-0d2cfd86772c |        iPad |    Apple |                  {'color': 'gray', 'screen': '12.9', 'storage': '256GB'}
- electronics | 599.99 | 62bf2092-09aa-4584-9494-2efba55aa947 | MacBook Air |    Apple | {'color': 'silver', 'ram': '16GB', 'screen': '15.6', 'storage': '512GB'}
- electronics | 299.99 | 7cc3f3fb-a006-4f31-806a-6a75208ecf1c |  Galaxy S25 |  Samsung |                     {'color': 'black', 'ram': '8GB', 'storage': '128GB'}
- electronics | 149.99 | b692c0df-6de6-47ed-8226-33df53ef65ac |        T110 |      JBL |          {'battery': '30h', 'color': 'white', 'noise_cancelling': 'yes'}
+ electronics | 899.99 | d2409f3c-e1aa-4f5e-8bd6-b6f0916f4373 |        iPad |    Apple |                  {'color': 'gray', 'screen': '12.9', 'storage': '256GB'}
+ electronics | 599.99 | 96e885dc-d931-42da-823b-10b0e994e613 | MacBook Air |    Apple | {'color': 'silver', 'ram': '16GB', 'screen': '15.6', 'storage': '512GB'}
+ electronics | 299.99 | 03daf166-6b3f-4069-b1bd-98e1f048d1d8 |  Galaxy S25 |  Samsung |                     {'color': 'black', 'ram': '8GB', 'storage': '128GB'}
+ electronics | 149.99 | e1a81ef8-2217-401d-bf5f-44e46131a99a |        T110 |      JBL |          {'battery': '30h', 'color': 'white', 'noise_cancelling': 'yes'}
 ```
 
 </details>
@@ -203,26 +225,11 @@ category    | price  | item_id                              | name        | prod
 
 <summary>Запит</summary>
 
-```cql
-SELECT * FROM items WHERE category = 'electronics' AND name = 'Laptop Pro';
-```
-
-**Примітка:** Для цього запиту потрібно створити додатковий індекс на поле name:
-
-```cql
-CREATE INDEX items_name_idx ON items (name);
-```
-
-**Для Cassandra 5.0+ (опціонально, кращі характеристики):**
-```cql
-CREATE CUSTOM INDEX items_name_sai ON items (name)
-USING 'org.apache.cassandra.index.sai.StorageAttachedIndex';
-```
-
-Після створення індексу можна виконати:
-
-```cql
-SELECT * FROM items WHERE category = 'electronics' AND name = 'Laptop Pro';
+```sql
+SELECT * 
+FROM items 
+WHERE category = 'electronics' 
+    AND name = 'iPad';
 ```
 
 </details>
@@ -231,8 +238,10 @@ SELECT * FROM items WHERE category = 'electronics' AND name = 'Laptop Pro';
 
 <summary>Результат</summary>
 
-```js
--- залиш пустим, я заповню
+```sql
+ category    | price  | item_id                              | name | producer | properties
+-------------+--------+--------------------------------------+------+----------+---------------------------------------------------------
+ electronics | 899.99 | d2409f3c-e1aa-4f5e-8bd6-b6f0916f4373 | iPad |    Apple | {'color': 'gray', 'screen': '12.9', 'storage': '256GB'}
 ```
 
 </details>
@@ -243,8 +252,12 @@ SELECT * FROM items WHERE category = 'electronics' AND name = 'Laptop Pro';
 
 <summary>Запит</summary>
 
-```cql
-SELECT * FROM items WHERE category = 'electronics' AND price >= 200 AND price <= 600;
+```sql
+SELECT * 
+FROM items 
+WHERE category = 'electronics' 
+    AND price >= 200 
+    AND price <= 600;
 ```
 
 </details>
@@ -253,8 +266,11 @@ SELECT * FROM items WHERE category = 'electronics' AND price >= 200 AND price <=
 
 <summary>Результат</summary>
 
-```js
--- залиш пустим, я заповню
+```sql
+ category    | price  | item_id                              | name        | producer | properties
+-------------+--------+--------------------------------------+-------------+----------+--------------------------------------------------------------------------
+ electronics | 299.99 | 03daf166-6b3f-4069-b1bd-98e1f048d1d8 |  Galaxy S25 |  Samsung |                     {'color': 'black', 'ram': '8GB', 'storage': '128GB'}
+ electronics | 599.99 | 96e885dc-d931-42da-823b-10b0e994e613 | MacBook Air |    Apple | {'color': 'silver', 'ram': '16GB', 'screen': '15.6', 'storage': '512GB'}
 ```
 
 </details>
@@ -265,19 +281,13 @@ SELECT * FROM items WHERE category = 'electronics' AND price >= 200 AND price <=
 
 <summary>Запит</summary>
 
-```cql
-CREATE INDEX items_producer_idx ON items (producer);
-```
-
-**Для Cassandra 5.0+ (опціонально):**
-```cql
-CREATE CUSTOM INDEX items_producer_sai ON items (producer)
-USING 'org.apache.cassandra.index.sai.StorageAttachedIndex';
-```
-
-Запит з фільтрацією:
-```cql
-SELECT * FROM items WHERE category = 'electronics' AND producer = 'TechCorp' AND price >= 200 AND price <= 600;
+```sql
+SELECT * 
+FROM items 
+WHERE category = 'electronics' 
+    AND producer = 'Samsung' 
+    AND price >= 200 
+    AND price <= 600;
 ```
 
 </details>
@@ -286,22 +296,27 @@ SELECT * FROM items WHERE category = 'electronics' AND producer = 'TechCorp' AND
 
 <summary>Результат</summary>
 
-```js
--- залиш пустим, я заповню
+```sql
+ category    | price  | item_id                              | name       | producer | properties
+-------------+--------+--------------------------------------+------------+----------+------------------------------------------------------
+ electronics | 299.99 | 03daf166-6b3f-4069-b1bd-98e1f048d1d8 | Galaxy S25 |  Samsung | {'color': 'black', 'ram': '8GB', 'storage': '128GB'}
 ```
 
 </details>
 
 #### 4. Напишіть запити, які вибирають товари за
 
-##### 4.1. наявність певних характеристик
+##### 4.1. Наявність певних характеристик
 
 <details open>
 
 <summary>Запит</summary>
 
-```cql
-SELECT * FROM items WHERE category = 'electronics' AND properties CONTAINS KEY 'storage';
+```sql
+SELECT * 
+FROM items 
+WHERE category = 'electronics' 
+    AND properties CONTAINS KEY 'storage';  
 ```
 
 </details>
@@ -310,8 +325,12 @@ SELECT * FROM items WHERE category = 'electronics' AND properties CONTAINS KEY '
 
 <summary>Результат</summary>
 
-```js
--- залиш пустим, я заповню
+```sql
+ category    | price  | item_id                              | name        | producer | properties
+-------------+--------+--------------------------------------+-------------+----------+--------------------------------------------------------------------------
+ electronics | 299.99 | 03daf166-6b3f-4069-b1bd-98e1f048d1d8 |  Galaxy S25 |  Samsung |                     {'color': 'black', 'ram': '8GB', 'storage': '128GB'}
+ electronics | 599.99 | 96e885dc-d931-42da-823b-10b0e994e613 | MacBook Air |    Apple | {'color': 'silver', 'ram': '16GB', 'screen': '15.6', 'storage': '512GB'}
+ electronics | 899.99 | d2409f3c-e1aa-4f5e-8bd6-b6f0916f4373 |        iPad |    Apple |                  {'color': 'gray', 'screen': '12.9', 'storage': '256GB'}
 ```
 
 </details>
@@ -322,8 +341,11 @@ SELECT * FROM items WHERE category = 'electronics' AND properties CONTAINS KEY '
 
 <summary>Запит</summary>
 
-```cql
-SELECT * FROM items WHERE category = 'electronics' AND properties['color'] = 'black';
+```sql
+SELECT * 
+FROM items 
+WHERE category = 'electronics' 
+    AND properties['color'] = 'black';
 ```
 
 </details>
@@ -332,13 +354,23 @@ SELECT * FROM items WHERE category = 'electronics' AND properties['color'] = 'bl
 
 <summary>Результат</summary>
 
-```js
--- залиш пустим, я заповню
+```sql
+ category    | price  | item_id                              | name       | producer | properties
+-------------+--------+--------------------------------------+------------+----------+------------------------------------------------------
+ electronics | 299.99 | 03daf166-6b3f-4069-b1bd-98e1f048d1d8 | Galaxy S25 |  Samsung | {'color': 'black', 'ram': '8GB', 'storage': '128GB'}
 ```
 
 </details>
 
 #### 5. Оновити опис товару
+
+```sql
+-- Знаходимо товар для оновлення в наступних підпунктах
+SELECT item_id, price, properties 
+FROM items 
+WHERE category = 'electronics' 
+    AND name = 'Galaxy S25';
+```
 
 ##### 5.1. Змінити існуючі значення певної характеристики
 
@@ -346,26 +378,13 @@ SELECT * FROM items WHERE category = 'electronics' AND properties['color'] = 'bl
 
 <summary>Запит</summary>
 
-```cql
--- Спочатку знайдемо товар для оновлення
-SELECT item_id, price FROM items WHERE category = 'electronics' AND name = 'Smartphone X1';
+```sql
 
--- Припустимо, item_id = '123e4567-e89b-12d3-a456-426614174000' і price = 299.99
 UPDATE items 
 SET properties['color'] = 'blue' 
-WHERE category = 'electronics' AND price = 299.99 AND item_id = 123e4567-e89b-12d3-a456-426614174000;
-```
-
-**Примітка:** Замініть UUID на фактичне значення з вашої бази даних.
-
-</details>
-
-<details open>
-
-<summary>Результат</summary>
-
-```js
--- залиш пустим, я заповню
+WHERE category = 'electronics' 
+    AND price = 299.99 
+    AND item_id = 03daf166-6b3f-4069-b1bd-98e1f048d1d8;
 ```
 
 </details>
@@ -376,23 +395,12 @@ WHERE category = 'electronics' AND price = 299.99 AND item_id = 123e4567-e89b-12
 
 <summary>Запит</summary>
 
-```cql
--- Припустимо, ми додаємо нові характеристики до того ж товару
+```sql
 UPDATE items 
-SET properties = properties + {'warranty': '2 years', 'weight': '180g'} 
-WHERE category = 'electronics' AND price = 299.99 AND item_id = 123e4567-e89b-12d3-a456-426614174000;
-```
-
-**Примітка:** Замініть UUID на фактичне значення з вашої бази даних.
-
-</details>
-
-<details open>
-
-<summary>Результат</summary>
-
-```js
--- залиш пустим, я заповню
+SET properties = properties + {'wi-fi version': '6', 'weight': '180g'} 
+WHERE category = 'electronics' 
+    AND price = 299.99 
+    AND item_id = 03daf166-6b3f-4069-b1bd-98e1f048d1d8;
 ```
 
 </details>
@@ -403,22 +411,12 @@ WHERE category = 'electronics' AND price = 299.99 AND item_id = 123e4567-e89b-12
 
 <summary>Запит</summary>
 
-```cql
+```sql
 UPDATE items 
 SET properties = properties - {'storage'} 
-WHERE category = 'electronics' AND price = 299.99 AND item_id = 123e4567-e89b-12d3-a456-426614174000;
-```
-
-**Примітка:** Замініть UUID на фактичне значення з вашої бази даних.
-
-</details>
-
-<details open>
-
-<summary>Результат</summary>
-
-```js
--- залиш пустим, я заповню
+WHERE category = 'electronics' 
+    AND price = 299.99 
+    AND item_id = 03daf166-6b3f-4069-b1bd-98e1f048d1d8;
 ```
 
 </details>
@@ -433,7 +431,7 @@ WHERE category = 'electronics' AND price = 299.99 AND item_id = 123e4567-e89b-12
 
 <summary>Запит</summary>
 
-```cql
+```sql
 DESCRIBE TABLE orders;
 ```
 
@@ -443,8 +441,37 @@ DESCRIBE TABLE orders;
 
 <summary>Результат</summary>
 
-```js
--- залиш пустим, я заповню
+```sql
+CREATE TABLE shop.orders (
+    customer_name text,
+    order_date timestamp,
+    order_id uuid,
+    status text,
+    total_amount decimal,
+    item_ids list<uuid>,
+    PRIMARY KEY (customer_name, order_date, order_id)
+) WITH CLUSTERING ORDER BY (order_date DESC, order_id ASC)
+    AND additional_write_policy = '99p'
+    AND allow_auto_snapshot = true
+    AND bloom_filter_fp_chance = 0.01
+    AND caching = {'keys': 'ALL', 'rows_per_partition': 'NONE'}
+    AND cdc = false
+    AND comment = ''
+    AND compaction = {'class': 'org.apache.cassandra.db.compaction.SizeTieredCompactionStrategy', 'max_threshold': '32', 'min_threshold': '4'}
+    AND compression = {'chunk_length_in_kb': '16', 'class': 'org.apache.cassandra.io.compress.LZ4Compressor'}
+    AND memtable = 'default'
+    AND crc_check_chance = 1.0
+    AND default_time_to_live = 0
+    AND extensions = {}
+    AND gc_grace_seconds = 864000
+    AND incremental_backups = true
+    AND max_index_interval = 2048
+    AND memtable_flush_period_in_ms = 0
+    AND min_index_interval = 128
+    AND read_repair = 'BLOCKING'
+    AND speculative_retry = '99p';
+
+CREATE CUSTOM INDEX orders_items_sai ON shop.orders (values(item_ids)) USING 'org.apache.cassandra.index.sai.StorageAttachedIndex';
 ```
 
 </details>
@@ -455,11 +482,12 @@ DESCRIBE TABLE orders;
 
 <summary>Запит</summary>
 
-```cql
-SELECT * FROM orders WHERE customer_name = 'Іван Петренко';
+```sql
+SELECT * 
+FROM orders 
+WHERE customer_name = 'Олександр Перевернищенко'
+ORDER BY order_date DESC;
 ```
-
-**Примітка:** Замовлення автоматично відсортовані за order_date в порядку DESC (від нових до старих) завдяки CLUSTERING ORDER BY.
 
 </details>
 
@@ -467,8 +495,13 @@ SELECT * FROM orders WHERE customer_name = 'Іван Петренко';
 
 <summary>Результат</summary>
 
-```js
--- залиш пустим, я заповню
+```sql
+ customer_name            | order_date                      | order_id                             | item_ids                                                                                                           | status     | total_amount
+--------------------------+---------------------------------+--------------------------------------+--------------------------------------------------------------------------------------------------------------------+------------+--------------
+ Олександр Перевернищенко | 2024-03-10 09:00:00.000000+0000 | 9e184cbf-6edb-492b-9d55-d50e9c54ce32 | [06680f52-62e1-45e2-adeb-2487a5a4653a, a0b62779-dfbf-4c2a-a634-bbce6c68dd55, 6ea44f54-82ea-48e1-bbac-6c6d2ff81bb7] | processing |      1049.97
+ Олександр Перевернищенко | 2024-02-20 14:15:00.000000+0000 | e8be8665-3177-4149-9072-4d856a5e3d7e |                                                                             [75160ae0-78be-4ad3-a1d7-0cadfcb0e40e] |  completed |       599.99
+ Олександр Перевернищенко | 2024-01-15 10:30:00.000000+0000 | 5ee0015c-6aea-4847-aca8-cf648cfd7fb2 |                                       [aff46b65-f96b-41ac-9b4a-3f56071a601f, ed6f0275-0d4e-4cd9-bd85-f7221433d7a7] |  completed |       319.98
+
 ```
 
 </details>
@@ -479,19 +512,12 @@ SELECT * FROM orders WHERE customer_name = 'Іван Петренко';
 
 <summary>Запит</summary>
 
-```cql
--- Спочатку створимо індекс для пошуку в списку item_ids
-CREATE INDEX orders_items_idx ON orders (item_ids);
-```
 
-```cql
--- Припустимо, ми шукаємо замовлення з item_id = '123e4567-e89b-12d3-a456-426614174000'
+```sql
 SELECT * FROM orders 
-WHERE customer_name = 'Іван Петренко' 
-AND item_ids CONTAINS 123e4567-e89b-12d3-a456-426614174000;
+WHERE customer_name = 'Олександр Перевернищенко' 
+AND item_ids CONTAINS 9e8c4c82-785f-45c9-999b-98d9a0eca7fb;
 ```
-
-**Примітка:** Замініть UUID на фактичне значення з вашої бази даних.
 
 </details>
 
@@ -499,30 +525,52 @@ AND item_ids CONTAINS 123e4567-e89b-12d3-a456-426614174000;
 
 <summary>Результат</summary>
 
-```js
--- залиш пустим, я заповню
+```sql
+ customer_name            | order_date                      | order_id                             | item_ids                                                                                                           | status     | total_amount
+--------------------------+---------------------------------+--------------------------------------+--------------------------------------------------------------------------------------------------------------------+------------+--------------
+ Олександр Перевернищенко | 2024-03-10 09:00:00.000000+0000 | 865ae7f0-4bab-4553-abf5-621c53a57a42 | [8cba7b8c-611a-47b0-a2d5-130f1829c385, 9e8c4c82-785f-45c9-999b-98d9a0eca7fb, c594bf82-c2f2-482f-a571-17416c819a6f] | processing |      1049.97
 ```
 
 </details>
 
-#### 9. Для замовника знайдіть замовлення за певний період часу і їх кількість
+#### 9. Для замовника знайдіть:
+##### 9.1 Замовлення за певний період часу
+<details open>
+
+<summary>Запит</summary>
+
+```sql
+SELECT * FROM orders 
+WHERE customer_name = 'Олександр Перевернищенко' 
+AND order_date >= '2024-02-01' 
+AND order_date <= '2024-03-31';
+```
+
+</details>
+
+<details open>
+
+<summary>Результат</summary>
+
+```sql
+ customer_name            | order_date                      | order_id                             | item_ids                                                                                                           | status     | total_amount
+--------------------------+---------------------------------+--------------------------------------+--------------------------------------------------------------------------------------------------------------------+------------+--------------
+ Олександр Перевернищенко | 2024-03-10 09:00:00.000000+0000 | 865ae7f0-4bab-4553-abf5-621c53a57a42 | [8cba7b8c-611a-47b0-a2d5-130f1829c385, 9e8c4c82-785f-45c9-999b-98d9a0eca7fb, c594bf82-c2f2-482f-a571-17416c819a6f] | processing |      1049.97
+ Олександр Перевернищенко | 2024-02-20 14:15:00.000000+0000 | 063065a5-3966-4325-bc62-11719eb3f4de |                                                                             [b2907a39-9263-4d69-b8b6-620f4e41ac8b] |  completed |       599.99
+```
+
+</details>
+
+
+##### 9.2 Кількість замовлень за певний період часу
 
 <details open>
 
 <summary>Запит</summary>
 
-```cql
--- Знайти замовлення за період
-SELECT * FROM orders 
-WHERE customer_name = 'Іван Петренко' 
-AND order_date >= '2024-02-01' 
-AND order_date <= '2024-03-31';
-```
-
-```cql
--- Підрахувати кількість замовлень за період
+```sql
 SELECT COUNT(*) FROM orders 
-WHERE customer_name = 'Іван Петренко' 
+WHERE customer_name = 'Олександр Перевернищенко' 
 AND order_date >= '2024-02-01' 
 AND order_date <= '2024-03-31';
 ```
@@ -533,8 +581,10 @@ AND order_date <= '2024-03-31';
 
 <summary>Результат</summary>
 
-```js
--- залиш пустим, я заповню
+```sql
+ count
+-------
+     2
 ```
 
 </details>
@@ -545,34 +595,30 @@ AND order_date <= '2024-03-31';
 
 <summary>Запит</summary>
 
-```cql
+```sql
 SELECT customer_name, SUM(total_amount) as total_spent 
 FROM orders 
-WHERE customer_name = 'Іван Петренко';
+GROUP BY customer_name;
 ```
-
-```cql
-SELECT customer_name, SUM(total_amount) as total_spent 
-FROM orders 
-WHERE customer_name = 'Марія Коваленко';
-```
-
-```cql
-SELECT customer_name, SUM(total_amount) as total_spent 
-FROM orders 
-WHERE customer_name = 'Олександр Сидоренко';
-```
-
-**Примітка:** Cassandra не підтримує GROUP BY без partition key, тому потрібно виконувати окремий запит для кожного замовника.
 
 </details>
 
+**Примітка:** в результаті отримуємо warning про використання агрегації без указання partition key, що призведе до скану всієї таблиці. Альтернативою буде указання partition key (`customer_name`) з клієнтського коду, або створення окремих таблиць з агрегованими даними.  
 <details open>
 
 <summary>Результат</summary>
 
-```js
--- залиш пустим, я заповню
+```sql
+ customer_name            | total_spent
+--------------------------+-------------
+          Марія Коваленко |      195.97
+ Олександр Перевернищенко |     1969.94
+          Петро Сидоренко |      899.99
+
+(3 rows)
+
+Warnings :
+Aggregation query used without partition key
 ```
 
 </details>
@@ -583,22 +629,10 @@ WHERE customer_name = 'Олександр Сидоренко';
 
 <summary>Запит</summary>
 
-```cql
+```sql
 SELECT customer_name, MAX(total_amount) as max_order_amount 
 FROM orders 
-WHERE customer_name = 'Іван Петренко';
-```
-
-```cql
-SELECT customer_name, MAX(total_amount) as max_order_amount 
-FROM orders 
-WHERE customer_name = 'Марія Коваленко';
-```
-
-```cql
-SELECT customer_name, MAX(total_amount) as max_order_amount 
-FROM orders 
-WHERE customer_name = 'Олександр Сидоренко';
+GROUP BY customer_name;
 ```
 
 </details>
@@ -607,8 +641,17 @@ WHERE customer_name = 'Олександр Сидоренко';
 
 <summary>Результат</summary>
 
-```js
--- залиш пустим, я заповню
+```sql
+ customer_name            | max_order_amount
+--------------------------+------------------
+          Марія Коваленко |           149.99
+ Олександр Перевернищенко |          1049.97
+          Петро Сидоренко |           899.99
+
+(3 rows)
+
+Warnings :
+Aggregation query used without partition key
 ```
 
 </details>
@@ -619,38 +662,20 @@ WHERE customer_name = 'Олександр Сидоренко';
 
 <summary>Запит</summary>
 
-```cql
--- Знайдемо конкретне замовлення для модифікації
-SELECT * FROM orders WHERE customer_name = 'Іван Петренко' LIMIT 1;
+```sql
+-- Знаходимо замовлення для модифікації
+SELECT * 
+FROM orders 
+WHERE customer_name = 'Олександр Перевернищенко' 
+LIMIT 1;
 
--- Припустимо: order_date = '2024-01-15 10:30:00', order_id = 'xxx'
--- Додаємо новий товар до списку
 UPDATE orders 
-SET item_ids = item_ids + [uuid()], total_amount = 419.97 
-WHERE customer_name = 'Іван Петренко' 
-AND order_date = '2024-01-15 10:30:00' 
-AND order_id = xxx;
-```
-
-```cql
--- Видаляємо товар зі списку (якщо знаємо конкретний UUID)
-UPDATE orders 
-SET item_ids = item_ids - [123e4567-e89b-12d3-a456-426614174000], total_amount = 219.99 
-WHERE customer_name = 'Іван Петренко' 
-AND order_date = '2024-01-15 10:30:00' 
-AND order_id = xxx;
-```
-
-**Примітка:** Замініть UUID та дати на фактичні значення з вашої бази даних.
-
-</details>
-
-<details open>
-
-<summary>Результат</summary>
-
-```js
--- залиш пустим, я заповню
+SET 
+    item_ids = item_ids + [uuid()], 
+    total_amount = 1200 
+WHERE customer_name = 'Олександр Перевернищенко' 
+    AND order_date = '2024-03-10 09:00:00' 
+    AND order_id = 865ae7f0-4bab-4553-abf5-621c53a57a42;
 ```
 
 </details>
@@ -661,14 +686,11 @@ AND order_id = xxx;
 
 <summary>Запит</summary>
 
-```cql
-SELECT customer_name, order_date, order_id, total_amount, 
+```sql
+SELECT order_id, total_amount, 
        WRITETIME(total_amount) as price_write_time 
-FROM orders 
-WHERE customer_name = 'Іван Петренко';
+FROM orders;
 ```
-
-**Примітка:** WRITETIME повертає час в мікросекундах (timestamp). Для конвертації в читабельний формат можна використати: `WRITETIME(total_amount) / 1000` для мілісекунд.
 
 </details>
 
@@ -676,8 +698,15 @@ WHERE customer_name = 'Іван Петренко';
 
 <summary>Результат</summary>
 
-```js
--- залиш пустим, я заповню
+```sql
+ order_id                             | total_amount | price_write_time
+--------------------------------------+--------------+------------------
+ 2f4bbf73-001e-4058-bc20-5412d1f8dab0 |        45.98 | 1771278079450778
+ b11d31d9-858a-4d8e-a87a-184d90eaed47 |       149.99 | 1771278079445653
+ 865ae7f0-4bab-4553-abf5-621c53a57a42 |         1200 | 1771279600054623
+ 063065a5-3966-4325-bc62-11719eb3f4de |       599.99 | 1771278079433948
+ 0f67b540-e4bf-488c-9476-a57be497d423 |       319.98 | 1771278079419744
+ a5d53a43-8f51-4c62-ae80-c0044c0273c4 |       899.99 | 1771278080226524
 ```
 
 </details>
@@ -688,295 +717,17 @@ WHERE customer_name = 'Іван Петренко';
 
 <summary>Запит</summary>
 
-```cql
--- Створюємо замовлення з TTL 3600 секунд (1 година)
+```sql
 INSERT INTO orders (customer_name, order_date, order_id, item_ids, total_amount, status)
-VALUES ('Тестовий Користувач', toTimestamp(now()), uuid(), [uuid()], 99.99, 'temporary')
-USING TTL 3600;
+VALUES ('Григорій Бублик', toTimestamp(now()), uuid(), [uuid()], 99.99, 'temporary')
+USING TTL 20;
 ```
 
-```cql
+```sql
 -- Перевірити TTL замовлення
 SELECT customer_name, order_date, order_id, total_amount, TTL(total_amount) 
 FROM orders 
-WHERE customer_name = 'Тестовий Користувач';
-```
-
-**Примітка:** TTL вказується в секундах. Після закінчення TTL запис автоматично видалиться.
-
-</details>
-
-<details open>
-
-<summary>Результат</summary>
-
-```js
--- залиш пустим, я заповню
+WHERE customer_name = 'Григорій Бублик';
 ```
 
 </details>
-
----
-
-## Корисні команди
-
-### Перевірка стану кластера
-
-```bash
-docker exec -it cassandra-node1 nodetool status
-```
-
-Вивід має показувати щось подібне:
-```
-Datacenter: DC1
-===============
-Status=Up/Down
-|/ State=Normal/Leaving/Joining/Moving
---  Address     Load       Tokens  Owns (effective)  Host ID                               Rack
-UN  172.x.x.x   X.XX KiB   16      XX.X%             xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx  RACK1
-UN  172.x.x.x   X.XX KiB   16      XX.X%             xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx  RACK1
-UN  172.x.x.x   X.XX KiB   16      XX.X%             xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx  RACK1
-```
-
-### Troubleshooting
-
-**Якщо кластер не стартує:**
-
-1. Перевірте логи:
-```bash
-docker logs cassandra-node1
-docker logs cassandra-node2
-docker logs cassandra-node3
-```
-
-2. Переконайтеся, що у вас достатньо пам'яті (мінімум 2GB RAM для кластера)
-
-3. Якщо ноди "зависли" у стані Starting, спробуйте перезапустити:
-```bash
-docker-compose restart
-```
-
-4. Для повного перезапуску з очищенням даних:
-```bash
-docker-compose down -v
-docker-compose up -d
-```
-
-**Якщо cqlsh не підключається:**
-
-```bash
-# Зачекайте поки нода повністю запуститься
-docker exec -it cassandra-node1 nodetool status
-
-# Спробуйте підключитися знову
-docker exec -it cassandra-node1 cqlsh
-```
-
-### Моніторинг кластера
-
-```bash
-# Інформація про кільця (token ranges)
-docker exec -it cassandra-node1 nodetool ring
-
-# Статистика по keyspace
-docker exec -it cassandra-node1 nodetool tablestats shop
-
-# Інформація про компакцію
-docker exec -it cassandra-node1 nodetool compactionstats
-```
-
-### Зупинка кластера
-
-```bash
-docker-compose down
-```
-
-### Зупинка та видалення даних
-
-```bash
-docker-compose down -v
-```
-
-### Перегляд логів
-
-```bash
-docker logs cassandra-node1
-docker logs cassandra-node2
-docker logs cassandra-node3
-```
-
-### Підключення до різних нод
-
-```bash
-docker exec -it cassandra-node1 cqlsh
-docker exec -it cassandra-node2 cqlsh cassandra-node2
-docker exec -it cassandra-node3 cqlsh cassandra-node3
-```
-
----
-
-## Нові можливості Cassandra 5.0
-
-### UUID v7 (опціонально)
-
-Cassandra 5.0 підтримує UUID version 7, який включає timestamp:
-
-```cql
--- Замість uuid() можна використовувати
-INSERT INTO items (category, price, item_id, name, producer, properties)
-VALUES ('electronics', 299.99, now(), 'Smartphone X1', 'TechCorp', {'color': 'black'});
-```
-
-### Покращена продуктивність
-
-- Швидші операції читання завдяки оптимізації SSTable
-- Покращена компакція даних
-- Ефективніше використання пам'яті
-
-### Storage Attached Index (SAI) - нова альтернатива SASI
-
-У Cassandra 5.0 з'явилися покращені індекси SAI, які є більш ефективними:
-
-```cql
--- Замість звичайного CREATE INDEX можна використовувати SAI
-CREATE CUSTOM INDEX items_name_sai ON items (name) 
-USING 'org.apache.cassandra.index.sai.StorageAttachedIndex';
-```
-
-**Примітка:** Для цієї лабораторної роботи достатньо використовувати стандартні індекси, але SAI може бути корисним для продакшн систем.
-
----
-
-## Структура проекту
-
-```
-cassandra-lab/
-├── docker-compose.yaml          # Конфігурація 3-нодового кластера Cassandra 5.0
-├── README.md                    # Основна інструкція (цей файл)
-├── QUICKSTART.md               # Швидкий старт для початківців
-├── CASSANDRA_5_NOTES.md        # Детальна інформація про Cassandra 5.0
-├── CHANGELOG.md                # Історія змін та міграція з 4.x
-├── check-cluster.sh            # Скрипт для перевірки стану кластера
-├── Makefile                    # Команди для управління кластером
-├── init.cql                    # Скрипт автоматичної ініціалізації
-└── .env.example                # Приклад конфігурації змінних середовища
-```
-
-### Опис файлів:
-
-**docker-compose.yaml**
-- Налаштування кластера з 3 нод
-- Оптимізовані healthcheck для Cassandra 5.0
-- Persistent volumes для збереження даних
-- Налаштування портів та мережі
-
-**README.md**
-- Покрокові інструкції по налаштуванню
-- Всі CQL запити для виконання завдання
-- Шаблони для заповнення результатів
-
-**QUICKSTART.md**
-- Мінімальна інструкція для новачків
-- 5 простих кроків до запуску
-- Базові команди без деталей
-- Швидкий troubleshooting
-
-**CASSANDRA_5_NOTES.md**
-- Основні відмінності від Cassandra 4.x
-- Нові можливості (SAI, UUID v7)
-- Типові проблеми та рішення
-- Рекомендації по налаштуванню
-
-**CHANGELOG.md**
-- Історія змін проекту
-- Детальна інформація про міграцію з Cassandra 4.x
-- Breaking changes та нові фічі
-
-**check-cluster.sh**
-- Автоматична перевірка стану кластера
-- Діагностика проблем
-- Корисні команди для роботи з кластером
-
-**Makefile**
-- Команди для управління кластером
-- Автоматизація типових операцій
-- Швидкі alias для частих команд
-- Використання: `make help` для списку команд
-
-**init.cql**
-- Автоматична ініціалізація keyspace та таблиць
-- Створення всіх індексів
-- Завантаження тестових даних
-- Використання: `make init` або `cqlsh < init.cql`
-
-**.env.example**
-- Налаштування параметрів кластера
-- Опції JVM та пам'яті
-- Коментарі та рекомендації
-
----
-
-## Швидкі команди через Makefile
-
-Якщо ви використовуєте Makefile, доступні наступні команди:
-
-```bash
-make help           # Показати всі доступні команди
-make start          # Запустити кластер з автоматичною перевіркою
-make stop           # Зупинити кластер
-make restart        # Перезапустити кластер
-make status         # Показати статус кластера
-make check          # Перевірити стан кластера
-make cqlsh          # Підключитися до CQL shell
-make init           # Ініціалізувати keyspace та таблиці
-make logs           # Показати логи першої ноди
-make logs-all       # Показати логи всіх нод
-make ps             # Показати запущені контейнери
-make clean          # Видалити кластер та дані
-make info           # Показати інформацію про кластер
-make stats          # Статистика використання ресурсів
-make ring           # Інформація про token ring
-make tablestats     # Статистика таблиць
-```
-
-Приклад використання:
-```bash
-# Запустити все одною командою
-make start
-
-# Підключитися до CQL
-make cqlsh
-
-# Ініціалізувати базу
-make init
-
-# Перевірити статус
-make status
-```
-
----
-
-## Додаткова інформація
-
-### Версії ПЗ
-- **Apache Cassandra:** 5.0
-- **Docker:** 20.10+
-- **Docker Compose:** 2.0+
-
-### Порти
-- **Node 1:** 9042 (CQL), 7000 (inter-node)
-- **Node 2:** 9043 (CQL)
-- **Node 3:** 9044 (CQL)
-
-### Keyspace та таблиці
-- **Keyspace:** shop (SimpleStrategy, RF=3)
-- **Таблиці:** items, orders
-
-### Контакти та допомога
-- [Apache Cassandra Documentation](https://cassandra.apache.org/doc/latest/)
-- [Docker Hub - Cassandra](https://hub.docker.com/_/cassandra)
-- [CQL Reference](https://cassandra.apache.org/doc/latest/cql/)
-
----
-
-**Успіхів у виконанні лабораторної роботи! 🚀**
